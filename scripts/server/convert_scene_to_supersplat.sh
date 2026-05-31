@@ -12,6 +12,8 @@ repo_root="${REPO_ROOT:-/data/3dgs/repo}"
 runtime_image="${SUPERSPLAT_RUNTIME_IMAGE:-3dgs-runtime:rtx5090}"
 node_image="${SUPERSPLAT_NODE_IMAGE:-node:22-bookworm}"
 node_mode="${SUPERSPLAT_NODE_MODE:-auto}"
+docker_gpus="${SUPERSPLAT_DOCKER_GPUS-all}"
+nvidia_driver_capabilities="${SUPERSPLAT_NVIDIA_DRIVER_CAPABILITIES:-all}"
 default_npm_registries="https://registry.npmmirror.com https://mirrors.cloud.tencent.com/npm/ https://mirrors.huaweicloud.com/repository/npm/ https://registry.npmjs.org"
 npm_registries="${SUPERSPLAT_NPM_REGISTRIES:-${SUPERSPLAT_NPM_REGISTRY:-${default_npm_registries}}}"
 nvm_root="${SUPERSPLAT_NVM_ROOT:-/root/.nvm}"
@@ -22,6 +24,11 @@ source_ply="${export_dir}/splat.ply"
 host_node_bin="${SUPERSPLAT_NODE_BIN:-$(command -v node || true)}"
 host_npm_bin="${SUPERSPLAT_NPM_BIN:-$(command -v npm || true)}"
 host_node_prefix=""
+docker_gpu_args=()
+
+if [ -n "${docker_gpus}" ]; then
+  docker_gpu_args=(--gpus "${docker_gpus}")
+fi
 
 if [ -n "${host_node_bin}" ]; then
   host_node_prefix="$(cd "$(dirname "${host_node_bin}")/.." && pwd)"
@@ -56,8 +63,10 @@ run_splat_transform_runtime_nvm() {
   mkdir -p "${npm_cache}"
 
   docker run --rm \
+    "${docker_gpu_args[@]}" \
     -e PATH="${host_node_prefix}/bin:/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     -e npm_config_registry="${registry}" \
+    -e NVIDIA_DRIVER_CAPABILITIES="${nvidia_driver_capabilities}" \
     -v "${repo_root}:/workspace" \
     -v "${nvm_root}:${nvm_root}:ro" \
     -v "${npm_cache}:${npm_cache}" \
@@ -71,6 +80,8 @@ run_splat_transform_runtime_installed() {
   shift
 
   docker run --rm \
+    "${docker_gpu_args[@]}" \
+    -e NVIDIA_DRIVER_CAPABILITIES="${nvidia_driver_capabilities}" \
     -v "${repo_root}:/workspace" \
     -w /workspace \
     "${runtime_image}" \
@@ -82,8 +93,10 @@ run_splat_transform_docker() {
   shift
 
   docker run --rm \
+    "${docker_gpu_args[@]}" \
     -v "${repo_root}:/workspace" \
     -e npm_config_registry="${registry}" \
+    -e NVIDIA_DRIVER_CAPABILITIES="${nvidia_driver_capabilities}" \
     -w /workspace \
     "${node_image}" \
     npm exec --yes @playcanvas/splat-transform@2.4.0 -- "$@"
@@ -133,16 +146,36 @@ run_conversion_pair() {
   return 1
 }
 
+run_conversion_once() {
+  local runner="$1"
+  local source_path="$2"
+  local sog_path="$3"
+  local html_path="$4"
+
+  rm -f "${scene_dir}/scene.sog" "${scene_dir}/supersplat.html"
+
+  "${runner}" local \
+    -w "${source_path}" \
+    --filter-nan \
+    -r 180,0,0 \
+    "${sog_path}"
+  "${runner}" local \
+    -w "${source_path}" \
+    --filter-nan \
+    -r 180,0,0 \
+    "${html_path}"
+}
+
 if [ "${node_mode}" = "runtime-installed" ]; then
   echo "Using ${runtime_image} built-in splat-transform for SuperSplat conversion"
-  run_conversion_pair \
+  run_conversion_once \
     run_splat_transform_runtime_installed \
     "/workspace/data/scenes/${scene_id}/source.ply" \
     "/workspace/data/scenes/${scene_id}/scene.sog" \
     "/workspace/data/scenes/${scene_id}/supersplat.html"
 elif [ "${node_mode}" = "auto" ] && has_runtime_installed; then
   echo "Using ${runtime_image} built-in splat-transform for SuperSplat conversion"
-  run_conversion_pair \
+  run_conversion_once \
     run_splat_transform_runtime_installed \
     "/workspace/data/scenes/${scene_id}/source.ply" \
     "/workspace/data/scenes/${scene_id}/scene.sog" \
