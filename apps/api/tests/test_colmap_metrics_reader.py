@@ -26,10 +26,13 @@ def test_read_colmap_metrics_reports_stage_progress(monkeypatch, tmp_path):
         encoding="utf-8",
     )
     sparse_zero = storage.job_colmap_dir("job_001") / "sparse" / "0"
+    sparse_one = storage.job_colmap_dir("job_001") / "sparse" / "1"
     sparse_zero.mkdir(parents=True)
-    (sparse_zero / "cameras.bin").write_bytes(b"camera")
-    (sparse_zero / "images.bin").write_bytes(b"images")
-    (sparse_zero / "points3D.bin").write_bytes(b"points")
+    sparse_one.mkdir(parents=True)
+    for sparse_dir, images, points in [(sparse_zero, 2, 1234), (sparse_one, 4, 2400)]:
+        (sparse_dir / "cameras.bin").write_bytes((1).to_bytes(8, "little"))
+        (sparse_dir / "images.bin").write_bytes(images.to_bytes(8, "little"))
+        (sparse_dir / "points3D.bin").write_bytes(points.to_bytes(8, "little"))
 
     metrics = colmap_metrics_reader.read_colmap_metrics("job_001")
 
@@ -41,6 +44,9 @@ def test_read_colmap_metrics_reports_stage_progress(monkeypatch, tmp_path):
     assert metrics["registered_images"] == 2
     assert metrics["sparse_points"] == 1234
     assert metrics["sparse_model_exists"] is True
+    assert metrics["selected_sparse_model"]["model_id"] == "1"
+    assert metrics["selected_sparse_model"]["registered_images"] == 4
+    assert metrics["selected_sparse_model"]["points3d"] == 2400
     assert "Registered images" in metrics["recent_log"]
 
 

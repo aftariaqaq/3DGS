@@ -1,7 +1,7 @@
 package com.local3dgs.capture
 
 object UiText {
-    const val APP_TITLE = "3DGS 采集"
+    const val APP_TITLE = "3DGS 采集助手"
     const val START_CAPTURE = "开始视频采集"
     const val STOP_CAPTURE = "停止视频采集"
     const val EXPORT_CAPTURE_BUNDLE = "导出采集包"
@@ -22,4 +22,15 @@ object UiText {
     const val STATUS_READY = "准备就绪"
     const val STATUS_PREVIEW = "预览中"
     const val STATUS_RECORDING = "录制中"
+    const val TAB_CAPTURE = "采集"
+    const val TAB_SETTINGS = "配置"
+    const val TAB_RESULTS = "结果"
+    const val TAB_DIAGNOSTICS = "诊断"
+    const val CAPTURE_GUIDE_SLOW = "建议慢速平移"
+    const val CAPTURE_GUIDE_NO_SPIN = "避免纯旋转"
+    const val RESULT_READY = "准备好重建"
+    const val RESULT_DESCRIPTION = "数据采集完成，采集包可用于时间戳校验和 3DGS 重建。"
+    const val DIAG_TIMESTAMP_MAPPING = "SENSOR_TIMESTAMP 映射"
+    const val DIAG_IMU_STATUS = "IMU 覆盖"
+    const val DIAG_CAMERA_METADATA = "Camera2 元数据"
 }

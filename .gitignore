@@ -4,6 +4,11 @@ data/
 captures/
 artifacts/
 test_video/
+11/
+collected_package/
+stitch_gs_capture_pro/
+stitch_unified_pipeline_job_console/
+tools/
 apps/api/.venv/
 apps/api/__pycache__/
 apps/api/app/__pycache__/

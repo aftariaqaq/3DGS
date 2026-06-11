@@ -1,8 +1,11 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from app.services import scene_store
 from app.services.colmap_metrics_reader import read_colmap_metrics
+from app.services.console_reader import read_console
+from app.services.gpu_reader import read_gpu_status
+from app.services.log_reader import read_job_log
 from app.services.metrics_reader import read_training_metrics
 
 router = APIRouter()
@@ -16,6 +19,142 @@ def get_job_metrics(job_id: str) -> dict:
 @router.get("/api/jobs/{job_id}/colmap-metrics")
 def get_job_colmap_metrics(job_id: str) -> dict:
     return read_colmap_metrics(job_id)
+
+
+@router.get("/api/jobs/{job_id}/console")
+def get_job_console(job_id: str) -> dict:
+    return read_console(job_id)
+
+
+@router.get("/api/jobs/{job_id}/logs")
+def get_job_log(job_id: str, stage: str = Query(...), max_lines: int = Query(240, ge=1, le=2000)) -> dict:
+    try:
+        return read_job_log(job_id, stage, max_lines=max_lines)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/api/system/gpu")
+def get_system_gpu() -> dict:
+    return read_gpu_status()
+
+
+@router.get("/jobs/{job_id}/console", response_class=HTMLResponse)
+def get_job_console_view(job_id: str) -> str:
+    console_url = f"/api/jobs/{job_id}/console"
+    logs_url = f"/api/jobs/{job_id}/logs"
+    gpu_url = "/api/system/gpu"
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D重建统一控制台 - {job_id}</title>
+  <style>
+    :root {{
+      color-scheme: dark;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      background: #101216;
+      color: #e8ecf3;
+    }}
+    body {{
+      margin: 0;
+      min-height: 100vh;
+      background: #101216;
+    }}
+    header {{
+      padding: 18px 22px;
+      border-bottom: 1px solid #2b303b;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }}
+    h1 {{
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }}
+    main {{
+      padding: 18px 22px 24px;
+      display: grid;
+      gap: 14px;
+    }}
+    .grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }}
+    .card {{
+      border: 1px solid #2b303b;
+      border-radius: 8px;
+      background: #171a21;
+      padding: 14px;
+    }}
+    .label {{
+      color: #9aa4b5;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }}
+    .value {{
+      font-size: 22px;
+      font-weight: 700;
+    }}
+    pre {{
+      margin: 0;
+      min-height: 280px;
+      max-height: 520px;
+      overflow: auto;
+      border: 1px solid #2b303b;
+      border-radius: 8px;
+      background: #0b0d12;
+      padding: 14px;
+      white-space: pre-wrap;
+      color: #c7d0df;
+    }}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>3D重建统一控制台</h1>
+    <div>Job: <strong>{job_id}</strong></div>
+  </header>
+  <main>
+    <section class="grid">
+      <div class="card"><div class="label">任务状态</div><div class="value" id="status">-</div></div>
+      <div class="card"><div class="label">COLMAP 注册</div><div class="value" id="registered">-</div></div>
+      <div class="card"><div class="label">训练进度</div><div class="value" id="training">-</div></div>
+      <div class="card"><div class="label">GPU</div><div class="value" id="gpu">-</div></div>
+    </section>
+    <pre id="log">等待日志...</pre>
+  </main>
+  <script>
+    const consoleUrl = "{console_url}";
+    const logsUrl = "{logs_url}";
+    const gpuUrl = "{gpu_url}";
+
+    async function refresh() {{
+      const [consoleResponse, gpuResponse, logResponse] = await Promise.all([
+        fetch(consoleUrl, {{ cache: "no-store" }}),
+        fetch(gpuUrl, {{ cache: "no-store" }}),
+        fetch(`${{logsUrl}}?stage=colmap_mapping`, {{ cache: "no-store" }})
+      ]);
+      const payload = await consoleResponse.json();
+      const gpu = await gpuResponse.json();
+      const log = await logResponse.json();
+      document.getElementById("status").textContent = payload.job?.status ?? "-";
+      const selected = payload.colmap?.selected_sparse_model;
+      document.getElementById("registered").textContent = selected?.registered_images ?? payload.colmap?.registered_images ?? "-";
+      document.getElementById("training").textContent = `${{payload.training?.progress ?? 0}}%`;
+      document.getElementById("gpu").textContent = gpu.available ? `${{gpu.gpus.length}} GPU` : "不可用";
+      document.getElementById("log").textContent = log.text || "等待日志...";
+    }}
+
+    refresh().catch(console.error);
+    setInterval(() => refresh().catch(console.error), 2000);
+  </script>
+</body>
+</html>"""
 
 
 @router.get("/jobs/{job_id}/metrics-view", response_class=HTMLResponse)
@@ -345,7 +484,7 @@ def get_job_colmap_view(job_id: str) -> str:
 @router.get("/scenes/{scene_id}/viewer", response_class=HTMLResponse)
 def get_scene_viewer(scene_id: str) -> str:
     scene = scene_store.read_scene(scene_id)
-    model_url = scene["model_url"]
+    model_url = scene.get("source_model_url", scene["model_url"])
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -452,6 +591,26 @@ def get_scene_viewer(scene_id: str) -> str:
       margin: 0;
       color: #9da8b8;
     }}
+    .orientation {{
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      padding: 0 14px 14px;
+    }}
+    .orientation button {{
+      border: 1px solid #3a4555;
+      border-radius: 6px;
+      background: rgba(31, 38, 50, 0.9);
+      color: #cbd4e3;
+      padding: 7px 6px;
+      font: inherit;
+      cursor: pointer;
+    }}
+    .orientation button.active {{
+      border-color: #78b7ff;
+      color: #ffffff;
+      background: rgba(70, 124, 190, 0.42);
+    }}
     .error {{
       color: #ffb4b4;
       border-color: rgba(255, 100, 100, 0.45);
@@ -473,6 +632,11 @@ def get_scene_viewer(scene_id: str) -> str:
         <dt>Right Drag</dt><dd>Pan</dd>
         <dt>Space</dt><dd>Reset</dd>
       </dl>
+      <div class="orientation">
+        <button type="button" data-orientation="nerfstudio">Upright</button>
+        <button type="button" data-orientation="raw">Raw</button>
+        <button type="button" data-orientation="roll180">Roll 180</button>
+      </div>
     </section>
     <div class="status" id="status">Loading Gaussian splats...</div>
   </main>
@@ -482,15 +646,32 @@ def get_scene_viewer(scene_id: str) -> str:
     const modelUrl = "{model_url}";
     const root = document.getElementById("viewer-root");
     const statusEl = document.getElementById("status");
+    const orientationPresets = {{
+      nerfstudio: {{ rotation: [1, 0, 0, 0] }},
+      raw: {{ rotation: [0, 0, 0, 1] }},
+      roll180: {{ rotation: [0, 0, 1, 0] }}
+    }};
+    const params = new URLSearchParams(window.location.search);
+    const orientation = orientationPresets[params.get("orientation")] ? params.get("orientation") : "nerfstudio";
+    const preset = orientationPresets[orientation];
+
+    document.querySelectorAll("[data-orientation]").forEach(button => {{
+      button.classList.toggle("active", button.dataset.orientation === orientation);
+      button.addEventListener("click", () => {{
+        const next = new URL(window.location.href);
+        next.searchParams.set("orientation", button.dataset.orientation);
+        window.location.href = next.toString();
+      }});
+    }});
 
     async function main() {{
       const viewer = new GaussianSplats3D.Viewer({{
         rootElement: root,
-        cameraUp: [0, -1, -0.6],
-        initialCameraPosition: [-1, -4, 6],
-        initialCameraLookAt: [0, 4, 0],
+        cameraUp: [0, 1, 0],
+        initialCameraPosition: [0, -4, 2],
+        initialCameraLookAt: [0, 0, 0],
         sharedMemoryForWorkers: false,
-        gpuAcceleratedSort: false,
+        gpuAcceleratedSort: true,
         useBuiltInControls: true
       }});
 
@@ -498,10 +679,10 @@ def get_scene_viewer(scene_id: str) -> str:
         format: GaussianSplats3D.SceneFormat.Ply,
         splatAlphaRemovalThreshold: 5,
         showLoadingUI: true,
-        progressiveLoad: false,
-        position: [0, 1, 0],
-        rotation: [0, 0, 0, 1],
-        scale: [1.5, 1.5, 1.5]
+        progressiveLoad: true,
+        position: [0, 0, 0],
+        rotation: preset.rotation,
+        scale: [1, 1, 1]
       }});
       viewer.start();
       statusEl.textContent = `Loaded Gaussian splats from ${{modelUrl}}`;
@@ -513,5 +694,91 @@ def get_scene_viewer(scene_id: str) -> str:
       statusEl.textContent = error.message;
     }});
   </script>
+</body>
+</html>"""
+
+
+@router.get("/scenes/{scene_id}/supersplat", response_class=HTMLResponse)
+def get_supersplat_viewer(scene_id: str) -> str:
+    scene = scene_store.read_scene(scene_id)
+    viewer_url = scene.get("supersplat_viewer_url", f"/static/scenes/{scene_id}/supersplat.html")
+    fallback_url = scene.get("fallback_viewer_url", f"/scenes/{scene_id}/viewer")
+    model_url = scene["model_url"]
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SuperSplat Viewer - {scene_id}</title>
+  <style>
+    :root {{
+      color-scheme: dark;
+      font-family: Inter, Segoe UI, Arial, sans-serif;
+      background: #101216;
+      color: #e8ecf3;
+    }}
+    * {{
+      box-sizing: border-box;
+    }}
+    body {{
+      margin: 0;
+      min-height: 100vh;
+      overflow: hidden;
+      background: #101216;
+    }}
+    header {{
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 3;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 0 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(16, 18, 22, 0.86);
+      backdrop-filter: blur(10px);
+    }}
+    h1 {{
+      margin: 0;
+      font-size: 15px;
+      font-weight: 650;
+    }}
+    .meta, a {{
+      color: #c1cad8;
+      font-size: 12px;
+    }}
+    iframe {{
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      border: 0;
+      background: #05070a;
+    }}
+    .status {{
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      z-index: 3;
+      padding: 8px 10px;
+      border: 1px solid #344052;
+      border-radius: 6px;
+      background: rgba(16, 18, 22, 0.82);
+      color: #c7d0df;
+      font-size: 12px;
+    }}
+  </style>
+</head>
+<body>
+  <iframe src="{viewer_url}" title="SuperSplat Viewer"></iframe>
+  <header>
+    <h1>SuperSplat Viewer</h1>
+    <div class="meta">Scene: <strong>{scene_id}</strong> · <a href="{fallback_url}">fallback viewer</a></div>
+  </header>
+  <div class="status">No browser-side conversion is performed. Loaded converted model: {model_url}</div>
 </body>
 </html>"""

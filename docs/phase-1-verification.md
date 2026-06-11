@@ -55,7 +55,7 @@ Issues found and fixed:
 
 - COLMAP `feature_extractor` crashed with the default GPU feature extraction path in the CPU/nocuda environment. Fixed by adding `--FeatureExtraction.use_gpu 0`.
 - COLMAP `sequential_matcher` crashed with the default GPU matching path in the CPU/nocuda environment. Fixed by adding `--FeatureMatching.use_gpu 0` and `--SiftMatching.cpu_brute_force_matcher 1`.
-- OpenSplat did not recognize the job root as a COLMAP project because COLMAP outputs live under `colmap/sparse/0` while images live under `images`. Fixed by invoking OpenSplat with `/work/colmap` and `--colmap-image-path /work/images`.
+- OpenSplat did not recognize the job root as a COLMAP project because COLMAP outputs live under `colmap/sparse/<model_id>` while images live under `images`. Fixed by invoking OpenSplat with `/work/colmap` and `--colmap-image-path /work/images`.
 
 Notes:
 

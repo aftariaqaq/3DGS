@@ -43,22 +43,31 @@ Default output:
 /data/3dgs/3dgs-runtime-rtx5090.tar.sha256
 ```
 
-The script uses mirror defaults and clears proxy environment variables before mirror downloads:
+The script uses mirror defaults that worked on the RTX 5090 server. It preserves
+host proxy variables and passes them into `docker build`, because some corporate
+networks require the proxy for Docker, GitHub, and Python downloads:
 
 ```text
-UBUNTU_MIRROR=https://mirrors.aliyun.com/ubuntu
-PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple
-PIP_TRUSTED_HOST=mirrors.aliyun.com
+UBUNTU_MIRROR=http://mirrors.aliyun.com/ubuntu
+PIP_INDEX_URL=http://mirrors.aliyun.com/pypi/simple
+PIP_TRUSTED_HOST=mirrors.aliyun.com mirror.nju.edu.cn mirror.sjtu.edu.cn download.pytorch.org pypi.org files.pythonhosted.org github.com release-assets.githubusercontent.com
+TORCH_INDEX_URL=http://mirror.nju.edu.cn/pytorch/whl/cu128
 ```
 
 Override them only if the online server has a faster local mirror:
 
 ```bash
-UBUNTU_MIRROR=https://your-ubuntu-mirror.example/ubuntu \
-PIP_INDEX_URL=https://your-pypi-mirror.example/simple \
-PIP_TRUSTED_HOST=your-pypi-mirror.example \
+UBUNTU_MIRROR=http://your-ubuntu-mirror.example/ubuntu \
+PIP_INDEX_URL=http://your-pypi-mirror.example/simple \
+PIP_TRUSTED_HOST="your-pypi-mirror.example mirror.nju.edu.cn" \
+TORCH_INDEX_URL=http://your-pytorch-mirror.example/whl/cu128 \
 bash scripts/server/build_runtime_image_online.sh
 ```
+
+If the server is behind a TLS-inspecting corporate proxy, prefer HTTP mirrors for
+Ubuntu, PyPI, and PyTorch wheels. The build Dockerfile temporarily trusts the
+configured package hosts during dependency installation, then removes the build
+time pip and git trust configuration from the final image.
 
 ## Move To Offline GPU Server
 

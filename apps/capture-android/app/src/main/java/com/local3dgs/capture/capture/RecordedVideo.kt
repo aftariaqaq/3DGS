@@ -1,5 +1,6 @@
 package com.local3dgs.capture.capture
 
+import com.local3dgs.capture.model.CameraSample
 import java.io.File
 
 data class RecordedVideo(
@@ -13,5 +14,6 @@ data class RecordedVideo(
     val lensFacing: String,
     val sensorOrientationDegrees: Int,
     val stabilizationMode: String,
-    val focusMode: String
+    val focusMode: String,
+    val cameraSamples: List<CameraSample> = emptyList()
 )

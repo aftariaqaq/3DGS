@@ -1,9 +1,10 @@
 param(
     [string]$ImageName = "3dgs-runtime:rtx5090",
     [string]$TarPath = "artifacts\3dgs-runtime-rtx5090.tar",
-    [string]$UbuntuMirror = "https://mirrors.aliyun.com/ubuntu",
-    [string]$PipIndexUrl = "https://mirrors.aliyun.com/pypi/simple",
-    [string]$PipTrustedHost = "mirrors.aliyun.com",
+    [string]$UbuntuMirror = "http://mirrors.aliyun.com/ubuntu",
+    [string]$PipIndexUrl = "http://mirrors.aliyun.com/pypi/simple",
+    [string]$PipTrustedHost = "mirrors.aliyun.com mirror.nju.edu.cn mirror.sjtu.edu.cn download.pytorch.org pypi.org files.pythonhosted.org github.com release-assets.githubusercontent.com",
+    [string]$TorchIndexUrl = "http://mirror.nju.edu.cn/pytorch/whl/cu128",
     [string]$ColmapRepository = "https://github.com/colmap/colmap.git",
     [switch]$NoSave
 )
@@ -14,35 +15,19 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $dockerfile = Join-Path $repoRoot "docker\nerfstudio-splatfacto.Dockerfile"
 $docker = (Get-Command "docker" -ErrorAction Stop).Source
-
-$proxyVars = @(
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "FTP_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-    "ftp_proxy"
-)
-foreach ($name in $proxyVars) {
-    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
-}
+$httpProxy = if ($env:http_proxy) { $env:http_proxy } else { $env:HTTP_PROXY }
+$httpsProxy = if ($env:https_proxy) { $env:https_proxy } else { $env:HTTPS_PROXY }
 
 & $docker build `
-    --progress plain `
     --build-arg "UBUNTU_MIRROR=$UbuntuMirror" `
     --build-arg "PIP_INDEX_URL=$PipIndexUrl" `
     --build-arg "PIP_TRUSTED_HOST=$PipTrustedHost" `
+    --build-arg "TORCH_INDEX_URL=$TorchIndexUrl" `
     --build-arg "COLMAP_REPOSITORY=$ColmapRepository" `
-    --build-arg "HTTP_PROXY=" `
-    --build-arg "HTTPS_PROXY=" `
-    --build-arg "ALL_PROXY=" `
-    --build-arg "FTP_PROXY=" `
-    --build-arg "http_proxy=" `
-    --build-arg "https_proxy=" `
-    --build-arg "all_proxy=" `
-    --build-arg "ftp_proxy=" `
+    --build-arg "HTTP_PROXY=$httpProxy" `
+    --build-arg "HTTPS_PROXY=$httpsProxy" `
+    --build-arg "http_proxy=$httpProxy" `
+    --build-arg "https_proxy=$httpsProxy" `
     -f $dockerfile `
     -t $ImageName `
     $repoRoot

@@ -42,7 +42,10 @@ docker build `
 
 ## Reuse Existing COLMAP And Train Splatfacto
 
-If a job already has `data/jobs/<job_id>/images` and `data/jobs/<job_id>/colmap/sparse/0`, skip FFmpeg and COLMAP:
+If a job already has `data/jobs/<job_id>/images` and at least one COLMAP sparse model under
+`data/jobs/<job_id>/colmap/sparse/*`, skip FFmpeg and COLMAP. When multiple sparse models exist,
+the pipeline should feed Nerfstudio from the model with the most registered images, using point
+count as the tie-breaker:
 
 ```powershell
 .\scripts\ops\run_splatfacto_cuda.ps1 `

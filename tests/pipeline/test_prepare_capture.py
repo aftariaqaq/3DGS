@@ -9,6 +9,7 @@ from packages.pipeline.prepare_capture import (
     prepare_and_create_job,
     prepare_capture_for_selection,
     process_video_to_job,
+    validate_capture_timestamps,
 )
 
 
@@ -101,6 +102,60 @@ def test_prepare_capture_trims_estimated_timestamps_to_extracted_frames(tmp_path
     windows = read_jsonl(capture_root / "normalized" / "sensor_windows.jsonl")
     assert [decision["frame_index"] for decision in decisions] == [0, 1]
     assert [window["frame_index"] for window in windows] == [0, 1]
+
+
+def test_validate_capture_timestamps_reports_mapping_quality(tmp_path):
+    raw_dir = tmp_path / "capture" / "raw"
+    raw_dir.mkdir(parents=True)
+    write_jsonl(
+        raw_dir / "frame_timestamps.jsonl",
+        [
+            FrameTimestamp(frame_index=0, pts_us=0, sensor_timestamp_ns=1_000),
+            FrameTimestamp(frame_index=1, pts_us=33_333, sensor_timestamp_ns=34_333_000),
+        ],
+    )
+    write_jsonl(
+        raw_dir / "camera_samples.jsonl",
+        [
+            CameraSample(sensor_timestamp_ns=1_000),
+            CameraSample(sensor_timestamp_ns=34_333_000),
+        ],
+    )
+    write_jsonl(
+        raw_dir / "imu_samples.jsonl",
+        [
+            ImuSample(type="gyro", timestamp_ns=500, x=0.0, y=0.0, z=0.1),
+            ImuSample(type="gyro", timestamp_ns=40_000_000, x=0.0, y=0.0, z=0.1),
+        ],
+    )
+
+    diagnostics = validate_capture_timestamps(raw_dir)
+
+    assert diagnostics["timestamp_quality"] == "camera2_mapped"
+    assert diagnostics["frame_count"] == 2
+    assert diagnostics["camera_sample_count"] == 2
+    assert diagnostics["imu_coverage"] == "covered"
+    assert diagnostics["warnings"] == []
+
+
+def test_validate_capture_timestamps_warns_on_missing_sensor_mapping(tmp_path):
+    raw_dir = tmp_path / "capture" / "raw"
+    raw_dir.mkdir(parents=True)
+    write_jsonl(
+        raw_dir / "frame_timestamps.jsonl",
+        [
+            FrameTimestamp(frame_index=0, pts_us=0, monotonic_ns=0),
+            FrameTimestamp(frame_index=1, pts_us=33_333, monotonic_ns=33_333_000),
+        ],
+    )
+    write_jsonl(raw_dir / "camera_samples.jsonl", [])
+    write_jsonl(raw_dir / "imu_samples.jsonl", [ImuSample(type="gyro", timestamp_ns=100_000_000, x=0.0, y=0.0, z=0.1)])
+
+    diagnostics = validate_capture_timestamps(raw_dir)
+
+    assert diagnostics["timestamp_quality"] == "estimated"
+    assert "frame_sensor_timestamp_missing" in diagnostics["warnings"]
+    assert "imu_does_not_cover_frames" in diagnostics["warnings"]
 
 
 def test_pipeline_cli_exposes_prepare_capture_command(capsys, monkeypatch, tmp_path):

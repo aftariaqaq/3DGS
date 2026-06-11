@@ -12,7 +12,4 @@ docker run --rm \
   -v /data/3dgs/logs:/logs \
   -w /workspace \
   3dgs-runtime:rtx5090 \
-  bash -lc 'python - <<PY 2>&1 | tee /logs/test1-run.log
-from app.services.job_runner import run_job
-run_job("test1")
-PY'
+  bash -lc 'python -c "from app.services.job_runner import run_job; run_job(\"test1\")" 2>&1 | tee /logs/test1-run.log'

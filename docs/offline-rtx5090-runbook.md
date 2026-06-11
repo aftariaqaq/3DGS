@@ -48,6 +48,14 @@ cd /data/3dgs/repo
 bash scripts/server/create_test1_job.sh
 ```
 
+Default validation parameters:
+
+```text
+fps = 8
+max_frames = 1200
+iterations = 15000
+```
+
 This creates:
 
 ```text
@@ -67,6 +75,11 @@ input/input.mp4
 
 The legacy behavior that extracted frames and kept the first N images is not part of the active pipeline.
 
+For long 4K/HDR phone videos, `fps` controls the candidate extraction rate.
+`max_frames` is the keyframe selection cap, so the extractor may generate more
+candidate images under `data/captures/video_test1/normalized/frames` before
+the selected 1200 images appear under `data/jobs/test1/images`.
+
 ## 5. Start API Monitoring
 
 ```bash
@@ -74,16 +87,30 @@ cd /data/3dgs/repo
 bash scripts/server/run_api.sh
 ```
 
-Metrics page:
+Unified job console:
+
+```text
+http://10.143.2.128:8000/jobs/test1/console
+```
+
+Focused training metrics page:
 
 ```text
 http://10.143.2.128:8000/jobs/test1/metrics-view
 ```
 
-COLMAP monitor page:
+Focused COLMAP monitor page:
 
 ```text
 http://10.143.2.128:8000/jobs/test1/colmap-view
+```
+
+The unified console polls these endpoints:
+
+```text
+/api/jobs/test1/console
+/api/jobs/test1/logs?stage=colmap_features
+/api/system/gpu
 ```
 
 ## 6. Start Training
@@ -94,6 +121,10 @@ In another terminal:
 cd /data/3dgs/repo
 bash scripts/server/run_train_test1.sh
 ```
+
+Use `python -c` based Docker commands for ad-hoc job operations. Heredoc
+commands such as `python - <<PY` can be swallowed by the NVIDIA container
+entrypoint in this image and may appear to run without creating files.
 
 ## 7. Monitor GPU Usage
 
@@ -118,7 +149,57 @@ The workload must use physical GPUs `4,5,6,7` only.
 /data/3dgs/logs/test1-run.log
 ```
 
-## 9. Viewer
+The console log tabs map to:
+
+```text
+extract_frames      -> extract_frames.log
+colmap_features    -> colmap_features.log
+colmap_matching    -> colmap_matching.log
+colmap_mapping     -> colmap_mapping.log
+nerfstudio_process -> nerfstudio-process-data.log
+splatfacto         -> splatfacto.log
+splatfacto_export  -> splatfacto-export.log
+```
+
+## 9. Stage Parameters
+
+Recommended high-signal parameters for the unified console:
+
+```text
+Video import
+  Watch: fps, source resolution, input size, candidate frame count, extraction progress.
+  Display: summary cards plus a progress bar.
+
+Keyframe selection
+  Watch: max_frames, selected frame count, selection ratio, blur, exposure, texture, duplicate score.
+  Display: selected/candidate cards plus compact distribution summaries.
+
+COLMAP features
+  Watch: images_total, feature_progress, average_features, max_features.
+  Display: progress bar, feature count card, live log tail.
+
+COLMAP matching
+  Watch: matching_progress, overlap-related matcher progress, recent matching errors.
+  Display: progress bar and log tail.
+
+COLMAP mapping
+  Watch: selected_sparse_model, registered_images, registered/images ratio, sparse_points, last_seen_points, bundle adjustment progress.
+  Display: selected model card, registration/points cards, warning badge when registration rate is low, log tail.
+
+Splatfacto training
+  Watch: iterations, latest_step, latest_loss, progress, loss_trend.
+  Display: loss line chart, current step/loss cards, warning badge if loss rises.
+
+Export and viewer
+  Watch: PLY existence, PLY size, scene_id, viewer_url.
+  Display: status badge and link/action once export is ready.
+
+Hardware
+  Watch: GPU utilization, memory used/total, temperature.
+  Display: per-GPU rows with utilization and memory bars.
+```
+
+## 10. Viewer
 
 After export:
 
@@ -126,13 +207,15 @@ After export:
 http://10.143.2.128:8000/scenes/scene_test1/viewer
 ```
 
-## 10. Acceptance Checklist
+## 11. Acceptance Checklist
 
 - `docker load` succeeds.
 - `scripts/server/validate_runtime.sh` sees exactly four CUDA devices.
-- `data/jobs/test1/colmap/sparse/0` exists.
+- `data/jobs/test1/colmap/sparse/*` contains at least one model with `cameras.bin`, `images.bin`, and `points3D.bin`.
+- The unified console shows the selected COLMAP model; the model with the most registered images should be selected for Nerfstudio.
 - `data/jobs/test1/nerfstudio/outputs/**/config.yml` exists.
 - `data/jobs/test1/nerfstudio/exports/*.ply` exists.
+- Unified console is reachable during every stage.
 - Metrics page is reachable during training.
 - COLMAP monitor page is reachable during feature extraction, matching, and mapping.
 - Training loss is read from Nerfstudio TensorBoard event files under `data/jobs/test1/nerfstudio/outputs`.

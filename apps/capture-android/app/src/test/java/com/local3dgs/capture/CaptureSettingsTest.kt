@@ -17,7 +17,7 @@ class CaptureSettingsTest {
         assertEquals(30, settings.fps)
         assertEquals(20_000_000, settings.bitrateBps)
         assertEquals(FocusMode.CONTINUOUS, settings.focusMode)
-        assertEquals(StabilizationMode.OFF, settings.stabilizationMode)
+        assertEquals(StabilizationMode.ON_IF_NEEDED, settings.stabilizationMode)
         assertEquals(1500, settings.warmupMs)
     }
 
@@ -28,11 +28,12 @@ class CaptureSettingsTest {
         assertEquals(40_000_000, CaptureSettings.bitrateFromLabel("40 Mbps"))
         assertEquals(80_000_000, CaptureSettings.bitrateFromLabel("80 Mbps"))
         assertEquals(120_000_000, CaptureSettings.bitrateFromLabel("120 Mbps"))
+        assertEquals("73 Mbps", CaptureSettings.labelForBitrate(73_000_000))
     }
 
     @Test
     fun exposesExpandedCaptureOptions() {
-        assertEquals(listOf("1280x720", "1920x1080", "3840x2160"), CaptureSettings.resolutionLabels)
+        assertEquals(listOf("1280x720", "1920x1080", "2560x1440", "3840x2160"), CaptureSettings.resolutionLabels)
         assertEquals(listOf("24", "30", "60"), CaptureSettings.fpsLabels)
         assertEquals(listOf("10 Mbps", "20 Mbps", "40 Mbps", "80 Mbps", "120 Mbps"), CaptureSettings.bitrateLabels)
     }

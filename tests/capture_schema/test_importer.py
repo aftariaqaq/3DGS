@@ -66,6 +66,14 @@ def _write_sample_bundle(bundle_root):
         bundle_root / "events.jsonl",
         [CaptureEvent(timestamp_ns=1_000, type="capture_started", message="recording started")],
     )
+    timestamp_diagnostics = {
+        "timestamp_quality": "camera2_mapped",
+        "video_frame_count": 1,
+        "camera_sample_count": 1,
+        "mapped_frame_count": 1,
+        "warnings": [],
+    }
+    (bundle_root / "timestamp_diagnostics.json").write_text(json.dumps(timestamp_diagnostics), encoding="utf-8")
     manifest = ChecksumManifest(
         files={
             "video.mp4": sha256_file(bundle_root / "video.mp4"),
@@ -74,6 +82,7 @@ def _write_sample_bundle(bundle_root):
             "camera_samples.jsonl": sha256_file(bundle_root / "camera_samples.jsonl"),
             "imu_samples.jsonl": sha256_file(bundle_root / "imu_samples.jsonl"),
             "events.jsonl": sha256_file(bundle_root / "events.jsonl"),
+            "timestamp_diagnostics.json": sha256_file(bundle_root / "timestamp_diagnostics.json"),
         }
     )
     (bundle_root / "checksums.json").write_text(json.dumps(asdict(manifest)), encoding="utf-8")
@@ -90,6 +99,7 @@ def test_import_capture_bundle_copies_raw_files_and_writes_report(tmp_path):
     capture_root = captures_root / "capture_001"
     assert report.capture_id == "capture_001"
     assert (capture_root / "raw" / "video.mp4").read_bytes() == b"video"
+    assert (capture_root / "raw" / "timestamp_diagnostics.json").exists()
     assert (capture_root / "normalized" / "metadata.json").exists()
     assert (capture_root / "reports" / "import_report.json").exists()
 
@@ -99,6 +109,7 @@ def test_import_capture_bundle_copies_raw_files_and_writes_report(tmp_path):
     assert "zoom_ratio is not 1.0" in report_json["warnings"]
     assert "stabilization mode is enabled or unknown" in report_json["warnings"]
     assert "AE lock is disabled or unknown" in report_json["warnings"]
+    assert report_json["timestamp_diagnostics"]["timestamp_quality"] == "camera2_mapped"
 
 
 def test_import_capture_bundle_reports_checksum_errors(tmp_path):

@@ -20,7 +20,7 @@ data class CaptureSettings(
     val warmupMs: Long
 ) {
     companion object {
-        val resolutionLabels = listOf("1280x720", "1920x1080", "3840x2160")
+        val resolutionLabels = listOf("1280x720", "1920x1080", "2560x1440", "3840x2160")
         val fpsLabels = listOf("24", "30", "60")
         val bitrateLabels = listOf("10 Mbps", "20 Mbps", "40 Mbps", "80 Mbps", "120 Mbps")
 
@@ -31,7 +31,7 @@ data class CaptureSettings(
                 fps = 30,
                 bitrateBps = 20_000_000,
                 focusMode = FocusMode.CONTINUOUS,
-                stabilizationMode = StabilizationMode.OFF,
+                stabilizationMode = StabilizationMode.ON_IF_NEEDED,
                 warmupMs = 1500
             )
         }
@@ -54,7 +54,7 @@ data class CaptureSettings(
                 40_000_000 -> "40 Mbps"
                 80_000_000 -> "80 Mbps"
                 120_000_000 -> "120 Mbps"
-                else -> "20 Mbps"
+                else -> "${(bitrateBps / 1_000_000).coerceIn(10, 120)} Mbps"
             }
         }
 

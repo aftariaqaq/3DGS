@@ -199,6 +199,69 @@ def _frames_with_extracted_images(frames: list[FrameTimestamp], extracted: list[
     return [frame for frame in frames if frame.frame_index in available_indexes]
 
 
+def _is_strictly_increasing(values: list[int]) -> bool:
+    return all(current > previous for previous, current in zip(values, values[1:]))
+
+
+def validate_capture_timestamps(raw_dir: Path) -> dict[str, Any]:
+    raw_dir = Path(raw_dir)
+    frames = [_coerce_frame(record) for record in read_jsonl(raw_dir / "frame_timestamps.jsonl")]
+    camera_samples = [_coerce_camera_sample(record) for record in read_jsonl(raw_dir / "camera_samples.jsonl")]
+    imu_samples = [_coerce_imu_sample(record) for record in read_jsonl(raw_dir / "imu_samples.jsonl")]
+    warnings: list[str] = []
+
+    pts_values = [frame.pts_us for frame in frames]
+    frame_sensor_times = [frame.sensor_timestamp_ns for frame in frames if frame.sensor_timestamp_ns is not None]
+    camera_times = [sample.sensor_timestamp_ns for sample in camera_samples]
+    imu_times = [sample.timestamp_ns for sample in imu_samples]
+
+    if len(frame_sensor_times) != len(frames):
+        warnings.append("frame_sensor_timestamp_missing")
+    if pts_values and not _is_strictly_increasing(pts_values):
+        warnings.append("frame_pts_not_monotonic")
+    if frame_sensor_times and not _is_strictly_increasing(frame_sensor_times):
+        warnings.append("frame_sensor_timestamps_not_monotonic")
+    if camera_times and not _is_strictly_increasing(camera_times):
+        warnings.append("camera_timestamps_not_monotonic")
+    if camera_samples and len(camera_samples) != len(frames):
+        warnings.append("frame_camera_count_mismatch")
+    if frames and camera_samples and not frame_sensor_times:
+        warnings.append("camera_samples_unmapped_to_frames")
+
+    frame_start = min(frame_sensor_times) if frame_sensor_times else (min(pts_values) * 1_000 if pts_values else None)
+    frame_stop = max(frame_sensor_times) if frame_sensor_times else (max(pts_values) * 1_000 if pts_values else None)
+    imu_coverage = "missing"
+    if imu_times and frame_start is not None and frame_stop is not None:
+        imu_coverage = "covered" if min(imu_times) <= frame_start and max(imu_times) >= frame_stop else "not_covered"
+        if imu_coverage != "covered":
+            warnings.append("imu_does_not_cover_frames")
+
+    timestamp_quality = "camera2_mapped" if frames and len(frame_sensor_times) == len(frames) else "estimated"
+    if timestamp_quality == "camera2_mapped" and any(
+        warning
+        for warning in warnings
+        if warning
+        in {
+            "frame_pts_not_monotonic",
+            "frame_sensor_timestamps_not_monotonic",
+            "frame_camera_count_mismatch",
+            "camera_samples_unmapped_to_frames",
+        }
+    ):
+        timestamp_quality = "camera2_mapped_with_warnings"
+
+    return {
+        "timestamp_quality": timestamp_quality,
+        "frame_count": len(frames),
+        "camera_sample_count": len(camera_samples),
+        "imu_sample_count": len(imu_samples),
+        "imu_coverage": imu_coverage,
+        "frame_start_ns": frame_start,
+        "frame_stop_ns": frame_stop,
+        "warnings": warnings,
+    }
+
+
 def _sensor_flags_by_frame(windows: list[SensorWindow]) -> dict[int, list[str]]:
     return {window.frame_index: window.flags for window in windows}
 
@@ -248,6 +311,7 @@ def prepare_capture_for_selection(
     camera_samples = [_coerce_camera_sample(record) for record in read_jsonl(raw_dir / "camera_samples.jsonl")]
     imu_samples = [_coerce_imu_sample(record) for record in read_jsonl(raw_dir / "imu_samples.jsonl")]
     events = [_coerce_event(record) for record in read_jsonl(raw_dir / "events.jsonl")]
+    timestamp_diagnostics = validate_capture_timestamps(raw_dir)
 
     if frames_dir.exists():
         shutil.rmtree(frames_dir)
@@ -272,6 +336,10 @@ def prepare_capture_for_selection(
 
     write_jsonl(normalized_dir / "sensor_windows.jsonl", [asdict(window) for window in windows])
     write_jsonl(normalized_dir / "frame_decisions.jsonl", decisions)
+    (normalized_dir / "timestamp_diagnostics.json").write_text(
+        json.dumps(timestamp_diagnostics, indent=2),
+        encoding="utf-8",
+    )
     return normalized_dir
 
 

@@ -38,6 +38,13 @@ def _load_manifest(source: Path) -> ChecksumManifest:
     return ChecksumManifest(**_load_json(source / "checksums.json"))
 
 
+def _load_optional_timestamp_diagnostics(source: Path) -> dict[str, Any] | None:
+    path = source / "timestamp_diagnostics.json"
+    if not path.exists():
+        return None
+    return _load_json(path)
+
+
 def _copy_raw_files(source: Path, raw_dir: Path) -> int:
     raw_dir.mkdir(parents=True, exist_ok=True)
     count = 0
@@ -95,6 +102,7 @@ def import_capture_bundle(source: Path, captures_root: Path, capture_id: str | N
     errors = _missing_file_errors(source)
     metadata = _load_metadata(source)
     manifest = _load_manifest(source)
+    timestamp_diagnostics = _load_optional_timestamp_diagnostics(source)
     errors.extend(validate_checksums(source, manifest))
 
     resolved_capture_id = capture_id or metadata.capture_id
@@ -115,9 +123,9 @@ def import_capture_bundle(source: Path, captures_root: Path, capture_id: str | N
         source_path=str(source),
         capture_root=str(capture_root),
         raw_file_count=raw_file_count,
+        timestamp_diagnostics=timestamp_diagnostics,
         warnings=warnings,
         errors=errors,
     )
     _write_json(reports_dir / "import_report.json", report.to_dict())
     return report
-

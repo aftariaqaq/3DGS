@@ -3,34 +3,28 @@ set -euo pipefail
 
 IMAGE_NAME="${IMAGE_NAME:-3dgs-runtime:rtx5090}"
 TAR_PATH="${TAR_PATH:-/data/3dgs/3dgs-runtime-rtx5090.tar}"
-UBUNTU_MIRROR="${UBUNTU_MIRROR:-https://mirrors.aliyun.com/ubuntu}"
-PIP_INDEX_URL="${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}"
-PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-mirrors.aliyun.com}"
+UBUNTU_MIRROR="${UBUNTU_MIRROR:-http://mirrors.aliyun.com/ubuntu}"
+PIP_INDEX_URL="${PIP_INDEX_URL:-http://mirrors.aliyun.com/pypi/simple}"
+PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-mirrors.aliyun.com mirror.nju.edu.cn mirror.sjtu.edu.cn download.pytorch.org pypi.org files.pythonhosted.org github.com release-assets.githubusercontent.com}"
+TORCH_INDEX_URL="${TORCH_INDEX_URL:-http://mirror.nju.edu.cn/pytorch/whl/cu128}"
 COLMAP_REPOSITORY="${COLMAP_REPOSITORY:-https://github.com/colmap/colmap.git}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 DOCKERFILE="${REPO_ROOT}/docker/nerfstudio-splatfacto.Dockerfile"
 
-unset HTTP_PROXY HTTPS_PROXY ALL_PROXY FTP_PROXY
-unset http_proxy https_proxy all_proxy ftp_proxy
-
 mkdir -p "$(dirname "${TAR_PATH}")"
 
 docker build \
-  --progress plain \
   --build-arg "UBUNTU_MIRROR=${UBUNTU_MIRROR}" \
   --build-arg "PIP_INDEX_URL=${PIP_INDEX_URL}" \
   --build-arg "PIP_TRUSTED_HOST=${PIP_TRUSTED_HOST}" \
+  --build-arg "TORCH_INDEX_URL=${TORCH_INDEX_URL}" \
   --build-arg "COLMAP_REPOSITORY=${COLMAP_REPOSITORY}" \
-  --build-arg "HTTP_PROXY=" \
-  --build-arg "HTTPS_PROXY=" \
-  --build-arg "ALL_PROXY=" \
-  --build-arg "FTP_PROXY=" \
-  --build-arg "http_proxy=" \
-  --build-arg "https_proxy=" \
-  --build-arg "all_proxy=" \
-  --build-arg "ftp_proxy=" \
+  --build-arg "HTTP_PROXY=${http_proxy:-${HTTP_PROXY:-}}" \
+  --build-arg "HTTPS_PROXY=${https_proxy:-${HTTPS_PROXY:-}}" \
+  --build-arg "http_proxy=${http_proxy:-${HTTP_PROXY:-}}" \
+  --build-arg "https_proxy=${https_proxy:-${HTTPS_PROXY:-}}" \
   -f "${DOCKERFILE}" \
   -t "${IMAGE_NAME}" \
   "${REPO_ROOT}"

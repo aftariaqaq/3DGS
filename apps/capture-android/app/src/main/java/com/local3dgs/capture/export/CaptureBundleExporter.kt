@@ -8,6 +8,7 @@ import com.local3dgs.capture.model.CaptureMetadata
 import com.local3dgs.capture.model.ChecksumManifest
 import com.local3dgs.capture.model.FrameTimestamp
 import com.local3dgs.capture.model.ImuSample
+import com.local3dgs.capture.model.SensorDebugMetadata
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -18,6 +19,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class CaptureBundleExporter(
+    private val videoPtsReader: (File) -> List<Long> = { file -> VideoPtsReader.readPtsUs(file) },
     private val json: Json = Json {
         encodeDefaults = false
         explicitNulls = false
@@ -73,40 +75,23 @@ class CaptureBundleExporter(
 
     fun exportSessionBundle(outputDir: File, snapshot: ImuCaptureSnapshot): File {
         outputDir.mkdirs()
-        val captureId = "capture_imu_${System.currentTimeMillis()}"
-        val durationUs = ((snapshot.stoppedMonotonicNs - snapshot.startedMonotonicNs).coerceAtLeast(0L)) / 1_000L
-        val metadata = CaptureMetadata(
+        val captureId = "sensor_debug_${System.currentTimeMillis()}"
+        val metadata = SensorDebugMetadata(
             schemaVersion = "1.0",
             captureId = captureId,
+            bundleType = "sensor_debug",
             appVersion = "0.1.0",
             platform = "android",
             deviceManufacturer = android.os.Build.MANUFACTURER ?: "unknown",
             deviceModel = android.os.Build.MODEL ?: "unknown",
             androidApiLevel = android.os.Build.VERSION.SDK_INT,
-            cameraId = "imu_only",
-            lensFacing = "back",
-            sensorOrientationDegrees = 90,
-            videoWidth = 1920,
-            videoHeight = 1080,
-            targetFps = 30,
-            actualVideoDurationUs = durationUs.coerceAtLeast(1L),
-            videoCodec = "imu_only_placeholder",
-            bitrateBps = 8_000_000,
             startedMonotonicNs = snapshot.startedMonotonicNs,
             stoppedMonotonicNs = snapshot.stoppedMonotonicNs,
-            stabilizationMode = "off",
-            focusMode = "continuous",
-            zoomRatio = 1.0f,
-            scalerCropRegion = listOf(0, 0, 1920, 1080),
-            aeLockEnabled = true,
-            afLockEnabled = true,
-            awbLockEnabled = true
+            imuSampleCount = snapshot.imuSamples.size,
+            eventCount = snapshot.events.size
         )
-        val frameTime = snapshot.startedMonotonicNs
-        val payloads = buildPayloads(
+        val payloads = buildSensorDebugPayloads(
             metadata = metadata,
-            frameTimestamps = listOf(FrameTimestamp(frameIndex = 0, ptsUs = 0, sensorTimestampNs = frameTime, monotonicNs = frameTime)),
-            cameraSamples = listOf(CameraSample(sensorTimestampNs = frameTime, zoomRatio = 1.0f, scalerCropRegion = listOf(0, 0, 1920, 1080))),
             imuSamples = snapshot.imuSamples,
             events = snapshot.events
         )
@@ -147,23 +132,38 @@ class CaptureBundleExporter(
             afLockEnabled = true,
             awbLockEnabled = true
         )
-        val frameTimestamps = buildFrameTimestamps(snapshot, recordedVideo.fps)
-        val cameraSamples = frameTimestamps.map { frame ->
+        val fallbackFrameTimestamps = buildFrameTimestamps(snapshot, recordedVideo.fps)
+        val fallbackCameraSamples = fallbackFrameTimestamps.map { frame ->
             CameraSample(
                 sensorTimestampNs = frame.sensorTimestampNs ?: frame.monotonicNs ?: snapshot.startedMonotonicNs,
                 zoomRatio = 1.0f,
                 scalerCropRegion = listOf(0, 0, recordedVideo.width, recordedVideo.height)
             )
         }
+        val mapping = mappedFrameTimestamps(recordedVideo, fallbackFrameTimestamps)
         val payloads = buildPayloads(
             videoBytes = recordedVideo.file.readBytes(),
             metadata = metadata,
-            frameTimestamps = frameTimestamps,
-            cameraSamples = cameraSamples,
+            frameTimestamps = mapping.frames,
+            cameraSamples = mapping.cameraSamples.ifEmpty { fallbackCameraSamples },
             imuSamples = snapshot.imuSamples,
-            events = snapshot.events
+            events = snapshot.events,
+            timestampDiagnostics = mapping.diagnostics
         )
         return writeZip(outputDir, captureId, payloads)
+    }
+
+    private fun mappedFrameTimestamps(recordedVideo: RecordedVideo, fallbackFrames: List<FrameTimestamp>): TimestampMappingResult {
+        val videoPts = runCatching { videoPtsReader(recordedVideo.file) }.getOrDefault(emptyList())
+        val result = FrameTimestampMapper().map(videoPts, recordedVideo.cameraSamples)
+        if (result.frames.isNotEmpty()) {
+            return result
+        }
+        return TimestampMappingResult(
+            frames = fallbackFrames,
+            cameraSamples = emptyList(),
+            diagnostics = result.diagnostics
+        )
     }
 
     private fun buildPayloads(
@@ -171,7 +171,8 @@ class CaptureBundleExporter(
         frameTimestamps: List<FrameTimestamp>,
         cameraSamples: List<CameraSample>,
         imuSamples: List<ImuSample>,
-        events: List<CaptureEvent>
+        events: List<CaptureEvent>,
+        timestampDiagnostics: TimestampMappingDiagnostics? = null
     ): LinkedHashMap<String, ByteArray> {
         return buildPayloads(
             videoBytes = "video placeholder\n".toByteArray(Charsets.UTF_8),
@@ -179,8 +180,25 @@ class CaptureBundleExporter(
             frameTimestamps = frameTimestamps,
             cameraSamples = cameraSamples,
             imuSamples = imuSamples,
-            events = events
+            events = events,
+            timestampDiagnostics = timestampDiagnostics
         )
+    }
+
+    private fun buildSensorDebugPayloads(
+        metadata: SensorDebugMetadata,
+        imuSamples: List<ImuSample>,
+        events: List<CaptureEvent>
+    ): LinkedHashMap<String, ByteArray> {
+        val payloads = linkedMapOf<String, ByteArray>()
+        payloads["debug_metadata.json"] = json.encodeToString(SensorDebugMetadata.serializer(), metadata).toByteArray(Charsets.UTF_8)
+        payloads["imu_samples.jsonl"] = jsonl(ImuSample.serializer(), imuSamples)
+        payloads["events.jsonl"] = jsonl(CaptureEvent.serializer(), events)
+        payloads["checksums.json"] = json.encodeToString(
+            ChecksumManifest.serializer(),
+            ChecksumManifest(payloads.mapValues { (_, bytes) -> sha256(bytes) })
+        ).toByteArray(Charsets.UTF_8)
+        return payloads
     }
 
     private fun buildPayloads(
@@ -189,7 +207,8 @@ class CaptureBundleExporter(
         frameTimestamps: List<FrameTimestamp>,
         cameraSamples: List<CameraSample>,
         imuSamples: List<ImuSample>,
-        events: List<CaptureEvent>
+        events: List<CaptureEvent>,
+        timestampDiagnostics: TimestampMappingDiagnostics? = null
     ): LinkedHashMap<String, ByteArray> {
         val payloads = linkedMapOf<String, ByteArray>()
         payloads["video.mp4"] = videoBytes
@@ -198,6 +217,12 @@ class CaptureBundleExporter(
         payloads["camera_samples.jsonl"] = jsonl(CameraSample.serializer(), cameraSamples)
         payloads["imu_samples.jsonl"] = jsonl(ImuSample.serializer(), imuSamples)
         payloads["events.jsonl"] = jsonl(CaptureEvent.serializer(), events)
+        if (timestampDiagnostics != null) {
+            payloads["timestamp_diagnostics.json"] = json.encodeToString(
+                TimestampMappingDiagnostics.serializer(),
+                timestampDiagnostics
+            ).toByteArray(Charsets.UTF_8)
+        }
         payloads["checksums.json"] = json.encodeToString(
             ChecksumManifest.serializer(),
             ChecksumManifest(payloads.mapValues { (_, bytes) -> sha256(bytes) })

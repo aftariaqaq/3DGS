@@ -36,6 +36,22 @@ data class CaptureMetadata(
 )
 
 @Serializable
+data class SensorDebugMetadata(
+    @SerialName("schema_version") val schemaVersion: String,
+    @SerialName("capture_id") val captureId: String,
+    @SerialName("bundle_type") val bundleType: String,
+    @SerialName("app_version") val appVersion: String,
+    val platform: String,
+    @SerialName("device_manufacturer") val deviceManufacturer: String,
+    @SerialName("device_model") val deviceModel: String,
+    @SerialName("android_api_level") val androidApiLevel: Int,
+    @SerialName("started_monotonic_ns") val startedMonotonicNs: Long,
+    @SerialName("stopped_monotonic_ns") val stoppedMonotonicNs: Long,
+    @SerialName("imu_sample_count") val imuSampleCount: Int,
+    @SerialName("event_count") val eventCount: Int
+)
+
+@Serializable
 data class FrameTimestamp(
     @SerialName("frame_index") val frameIndex: Int,
     @SerialName("pts_us") val ptsUs: Long,

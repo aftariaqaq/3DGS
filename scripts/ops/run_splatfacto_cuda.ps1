@@ -28,8 +28,39 @@ $exportLog = Join-Path $logsDir "splatfacto-export.log"
 if (!(Test-Path $imagesDir)) {
     throw "Images directory not found: $imagesDir"
 }
-if (!(Test-Path (Join-Path $colmapSparseDir "0"))) {
-    throw "COLMAP sparse/0 directory not found: $(Join-Path $colmapSparseDir '0')"
+function Get-ColmapCount {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (!(Test-Path $Path)) {
+        return 0
+    }
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 8) {
+        return 0
+    }
+    return [BitConverter]::ToUInt64($bytes, 0)
+}
+
+function Get-BestColmapSparseModel {
+    param([Parameter(Mandatory = $true)][string]$SparseRoot)
+
+    $models = Get-ChildItem -LiteralPath $SparseRoot -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object {
+            [pscustomobject]@{
+                Path = $_.FullName
+                Id = $_.Name
+                Images = Get-ColmapCount (Join-Path $_.FullName "images.bin")
+                Points = Get-ColmapCount (Join-Path $_.FullName "points3D.bin")
+            }
+        } |
+        Sort-Object -Property @{ Expression = "Images"; Descending = $true }, @{ Expression = "Points"; Descending = $true }, @{ Expression = "Id"; Descending = $false }
+
+    return $models | Select-Object -First 1
+}
+
+$selectedSparseModel = Get-BestColmapSparseModel -SparseRoot $colmapSparseDir
+if (!$selectedSparseModel) {
+    throw "COLMAP sparse model directory not found under: $colmapSparseDir"
 }
 
 New-Item -ItemType Directory -Force -Path $nerfstudioData, $nerfstudioOutputs, $exportDir, $logsDir | Out-Null
@@ -37,7 +68,9 @@ Remove-Item -LiteralPath $nerfstudioImages -Recurse -Force -ErrorAction Silently
 Remove-Item -LiteralPath $nerfstudioSparse -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $nerfstudioSparse | Out-Null
 Copy-Item -LiteralPath $imagesDir -Destination $nerfstudioImages -Recurse -Force
-Copy-Item -LiteralPath (Join-Path $colmapSparseDir "0") -Destination $nerfstudioSparseZero -Recurse -Force
+Copy-Item -LiteralPath $selectedSparseModel.Path -Destination $nerfstudioSparseZero -Recurse -Force
+"Selected COLMAP sparse model: $($selectedSparseModel.Id) images=$($selectedSparseModel.Images) points=$($selectedSparseModel.Points)" |
+    Set-Content -Path (Join-Path $logsDir "selected-colmap-model.log")
 
 function Invoke-Logged {
     param(

@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from app.services import storage
+from app.services import colmap_model_selector, storage
 
 PROGRESS_RES = [
     re.compile(r"Processed file \[(\d+)/(\d+)\]", re.IGNORECASE),
@@ -10,6 +10,7 @@ PROGRESS_RES = [
 ]
 REGISTERED_RES = [
     re.compile(r"Registered images:\s*(\d+)", re.IGNORECASE),
+    re.compile(r"num_reg_frames=(\d+)", re.IGNORECASE),
     re.compile(r"Registering image #\d+\s*\((\d+)\)", re.IGNORECASE),
 ]
 POINTS_RES = [
@@ -57,8 +58,10 @@ def _recent_log(*texts: str, max_lines: int = 80) -> str:
 
 
 def _sparse_model_exists(job_id: str) -> bool:
-    sparse_zero = storage.job_colmap_dir(job_id) / "sparse" / "0"
-    return all((sparse_zero / name).exists() for name in ["cameras.bin", "images.bin", "points3D.bin"])
+    return any(
+        all((model.path / name).exists() for name in ["cameras.bin", "images.bin", "points3D.bin"])
+        for model in colmap_model_selector.list_sparse_models(job_id)
+    )
 
 
 def _stage(features_log: str, matching_log: str, mapping_log: str, sparse_model_exists: bool) -> str:
@@ -79,6 +82,16 @@ def read_colmap_metrics(job_id: str) -> dict[str, Any]:
     matching_log = _read_text(logs_dir / "colmap_matching.log")
     mapping_log = _read_text(logs_dir / "colmap_mapping.log")
     sparse_model_exists = _sparse_model_exists(job_id)
+    sparse_models = colmap_model_selector.list_sparse_models(job_id)
+    selected_sparse_model = None
+    if sparse_models:
+        selected = colmap_model_selector.select_best_sparse_model(job_id)
+        selected_sparse_model = {
+            "model_id": selected.model_id,
+            "path": str(selected.path),
+            "registered_images": selected.registered_images,
+            "points3d": selected.points3d,
+        }
 
     return {
         "job_id": job_id,
@@ -89,5 +102,15 @@ def read_colmap_metrics(job_id: str) -> dict[str, Any]:
         "registered_images": _last_int_match(mapping_log, REGISTERED_RES),
         "sparse_points": _last_int_match(mapping_log, POINTS_RES),
         "sparse_model_exists": sparse_model_exists,
+        "sparse_models": [
+            {
+                "model_id": model.model_id,
+                "path": str(model.path),
+                "registered_images": model.registered_images,
+                "points3d": model.points3d,
+            }
+            for model in sparse_models
+        ],
+        "selected_sparse_model": selected_sparse_model,
         "recent_log": _recent_log(features_log, matching_log, mapping_log),
     }
